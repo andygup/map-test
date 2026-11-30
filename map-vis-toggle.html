@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MapView updating test</title>
+
+  <link
+    rel="stylesheet"
+    href="https://js.arcgis.com/5.2/esri/themes/light/main.css"
+  />
+  <script type="module" src="https://js.arcgis.com/5.2/"></script>
+
+  <style>
+    html,
+    body,
+    #viewDiv {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+    }
+
+    #panel {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      z-index: 10;
+      padding: 12px;
+      background: white;
+      border-radius: 4px;
+      box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+      font: 14px Arial, sans-serif;
+    }
+
+    #status {
+      margin-top: 8px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="viewDiv"></div>
+
+  <div id="panel">
+    <button id="toggle" disabled>Toggle layer</button>
+    <div id="status">Loading…</div>
+  </div>
+
+  <script type="module">
+    const [Map, MapView, MapImageLayer, reactiveUtils] =
+      await $arcgis.import([
+        "@arcgis/core/Map.js",
+        "@arcgis/core/views/MapView.js",
+        "@arcgis/core/layers/MapImageLayer.js",
+        "@arcgis/core/core/reactiveUtils.js"
+      ]);
+
+    const service =
+      "https://sampleserver6.arcgisonline.com/arcgis/rest/services/Water_Network/MapServer";
+
+    const testLayer = new MapImageLayer({
+      url: service,
+      visible: false
+    });
+
+    const map = new Map({
+      layers: [testLayer]
+    });
+
+    const view = new MapView({
+      container: "viewDiv",
+      map
+    });
+
+    const button = document.getElementById("toggle");
+    const status = document.getElementById("status");
+
+    const idle = () =>
+      reactiveUtils.whenOnce(() => !view.updating);
+
+    await view.when();
+    await Promise.all([
+      testLayer.load()
+    ]);
+
+    await view.goTo({
+      target: testLayer.fullExtent.center,
+      scale: 2000
+    });
+
+    await idle();
+
+    // Warm up the test layer so its image has already been requested/rendered.
+    status.textContent = "Warming up…";
+
+    testLayer.visible = true;
+    await idle();
+
+    testLayer.visible = false;
+    await idle();
+
+    status.textContent = "Ready";
+    button.disabled = false;
+
+    reactiveUtils.watch(
+      () => view.updating,
+      (updating) => {
+        console.log(
+          "view.updating:",
+          updating,
+          performance.now().toFixed(1)
+        );
+      }
+    );
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+
+      await idle();
+
+      const start = performance.now();
+
+      testLayer.visible = !testLayer.visible;
+
+      await reactiveUtils.whenOnce(() => view.updating);
+      await reactiveUtils.whenOnce(() => !view.updating);
+
+      const elapsed = performance.now() - start;
+
+      status.textContent =
+        `${testLayer.visible ? "Show" : "Hide"}: ` +
+        `${Math.round(elapsed)} ms`;
+
+      console.log(
+        `${testLayer.visible ? "Show" : "Hide"} finished in ` +
+        `${elapsed.toFixed(1)} ms`
+      );
+
+      button.disabled = false;
+    });
+  </script>
+</body>
+</html>
